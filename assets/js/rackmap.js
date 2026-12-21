@@ -75,6 +75,13 @@
 
 	var style = document.createElement('style');
 	style.textContent =
+		'#rackmap .rm-edit-panel{position:fixed;width:360px;max-width:calc(100vw - 48px);overflow:hidden;box-sizing:border-box;padding:0;border:1px solid rgba(127,127,127,.35);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:5}' +
+		'#rackmap .rm-edit-panel > summary{cursor:pointer;padding:12px 16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+		'#rackmap .rm-edit-panel[open] > summary{border-bottom:1px solid rgba(127,127,127,.35)}' +
+		'#rackmap .rm-edit-body{box-sizing:border-box;padding:16px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,currentColor 50%,transparent) transparent}' +
+		'#rackmap .rm-edit-body > div + div{margin-top:10px}' +
+		'#rackmap .rm-device-section{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:8px}' +
+		'#rackmap .rm-device-section > div{flex-basis:100%;min-width:0}' +
 		'#rackmap .rm-panel{width:340px;flex:none;position:sticky;top:10px;max-height:calc(100vh - 40px);overflow:auto;border:1px solid rgba(127,127,127,.35);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.55);font-size:12px}' +
 		'#rackmap .rm-strip{height:4px;background:linear-gradient(90deg,var(--c),transparent)}' +
 		'#rackmap .rm-ph{display:flex;align-items:center;gap:12px;padding:14px 12px 8px}' +
@@ -549,7 +556,7 @@
 		drawRacks(left, list, data.hosts || {}, !!edit);
 		if (edit) {
 			html('div', {style: 'opacity:.6;font-size:12px;margin-top:6px'}, L.select_hint, left);
-			drawPanel(html('div', {style: 'width:360px;flex:none'}, undefined, wrap), rack);
+			drawPanel(html('details', {'class': 'rm-edit-panel'}, undefined, wrap), rack);
 		}
 		else {
 			var sel = state.sel !== null ? deviceById(state.sel) : null;
@@ -589,9 +596,19 @@
 					bar.appendChild(ss);
 				}
 				styleSelect(bar);
-				html('label', {}, L.racks + ' :', bar);
+
+				var rackRow = html('div', {
+					style: 'display:flex;align-items:baseline;gap:10px;margin-bottom:10px'
+				}, undefined, root);
+
+				html('span', {style: 'white-space:nowrap'}, L.racks + ' :', rackRow);
+
+				var rackList = html('div', {
+					style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0'
+				}, undefined, rackRow);
+
 				racksAll.filter(function (r) { return !state.site || r.site === state.site; }).forEach(function (r) {
-					var lab = html('label', {style: 'display:inline-flex;gap:5px;align-items:center;cursor:pointer;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:2px 10px'}, undefined, bar);
+					var lab = html('label', {style: 'display:inline-flex;gap:5px;align-items:center;cursor:pointer;border:1px solid rgba(127,127,127,.4);border-radius:999px;padding:2px 10px'}, undefined, rackList);
 					var cbx = html('input', {type: 'checkbox'}, undefined, lab);
 					cbx.checked = shown.indexOf(r.id) >= 0;
 					html('span', {}, r.name, lab);
@@ -614,7 +631,7 @@
 						render();
 					});
 				});
-				html('span', {style: 'opacity:.6'}, L.updated + ' ' + new Date(state.data.time * 1000).toLocaleTimeString(), bar);
+				html('span', {style: 'opacity:.6;order:1;margin-left:auto;white-space:nowrap'}, L.updated + ' ' + new Date(state.data.time * 1000).toLocaleTimeString(), bar);
 			}
 			if (shownRacks().some(function (r) { return r.links.length; })) {
 				html('label', {}, L.cable_view + ' :', bar);
@@ -652,6 +669,9 @@
 			}
 			return;
 		}
+
+		edit.toolbar = bar;
+		bar.style.width = 'fit-content';
 
 		zoomControls(bar, null);
 		html('label', {}, L.face_view + ' :', bar);
@@ -720,6 +740,37 @@
 		};
 		img.src = url;
 	}
+
+	var editArea = root.closest('.wrapper') || document.documentElement;
+
+	function positionEditPanel() {
+		var edit = state.edit;
+		if (!edit || !edit.panel) { return; }
+
+		var gap = 16;
+		var area = editArea.getBoundingClientRect();
+		var top = (root.closest('main') || root).getBoundingClientRect().top;
+
+		if (edit.toolbar.offsetWidth + edit.panel.offsetWidth + 3 * gap > editArea.clientWidth) {
+			top = edit.toolbar.getBoundingClientRect().bottom;
+		}
+
+		top = Math.max(area.top, top) + gap;
+
+		var body = edit.panel.querySelector('.rm-edit-body');
+		var headerHeight = edit.panel.querySelector('summary').offsetHeight;
+		var borders = edit.panel.offsetHeight - edit.panel.clientHeight;
+		var available = area.top + editArea.clientHeight - top - gap;
+
+		var style = edit.panel.style;
+		style.top = top + 'px';
+		style.right = (window.innerWidth - area.left - editArea.clientWidth + gap) + 'px';
+
+		body.style.maxHeight = Math.max(0, available - headerHeight - borders) + 'px';
+	}
+
+	editArea.addEventListener('scroll', positionEditPanel, {passive: true});
+	window.addEventListener('resize', positionEditPanel);
 
 	var resizeT = null;
 	window.addEventListener('resize', function () {
@@ -1830,6 +1881,8 @@
 				dev.u_pos = target;
 				if (target === startPos) { setMessage('', true); }
 			}
+			if (!moved) { state.edit.panel.open = true; }
+
 			state.edit.selected = dev.id;
 			render();
 		}
@@ -1841,8 +1894,24 @@
 	/* ---------- panneau d'édition ---------- */
 
 	function drawPanel(panel, rack) {
+		var dev = rack.devices.filter(function (d) {
+			return d.id === state.edit.selected;
+		})[0];
+
+		panel.open = !state.edit.panel || state.edit.panel.open;
+		panel.style.background = pageBg();
+
+		html('summary', {}, L.edit + ' \u00b7 ' + (dev ? dev.name : L.rack_props), panel);
+
+		var body = html('div', {'class': 'rm-edit-body'}, undefined, panel);
+
+		panel.addEventListener('toggle', positionEditPanel);
+
+		state.edit.panel = panel;
+		positionEditPanel();
+
 		var box = function (title) {
-			var b = html('div', {style: 'border:1px solid #4a5058;border-radius:6px;padding:8px 10px;margin-bottom:10px'}, undefined, panel);
+			var b = html('div', {style: 'border:1px solid #4a5058;border-radius:6px;padding:8px 10px'}, undefined, body);
 			html('b', {}, title, b);
 			return b;
 		};
@@ -1869,6 +1938,7 @@
 		field(b1, L.description, textInput(rack.description, function (v) { rack.description = v; }));
 
 		var b2 = box(L.device);
+		b2.className = 'rm-device-section';
 		button('+ ' + L.add_device, 'btn-alt', function () {
 			var pos = firstFreeSlot(rack, 1);
 			if (!pos) { setMessage(L.no_space, false); return; }
@@ -1879,7 +1949,6 @@
 			render();
 		}, b2);
 
-		var dev = rack.devices.filter(function (d) { return d.id === state.edit.selected; })[0];
 		if (dev) { drawDeviceForm(b2, rack, dev); }
 
 		var b3 = box(L.cables);
